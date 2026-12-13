@@ -1,27 +1,43 @@
 <!DOCTYPE html>
 <!--
-  WEDDING COUNTDOWN — a single, self-contained web page.
+  WEDDING COUNTDOWN 2.0 — a single, self-contained web page.
 
   How this file is organised (top to bottom):
-    1. <head>  : page settings, fonts, and all the styling (CSS).
-    2. <body>  : the content you see (HTML): title, date, countdown boxes, date picker.
+    1. <head>  : page settings, fonts, a tiny "theme loader", and all the styling (CSS).
+    2. <body>  : the content you see (HTML): names, date, venue, countdown boxes,
+                 milestone message, personal message, and the controls
+                 (date picker, details editor, share panel, theme picker).
     3. <script>: the behaviour (JavaScript): works out the time left, updates it
-                 every second, and remembers the date you choose.
+                 every second, picks the right milestone message, remembers your
+                 choices, builds share links and reads them when they are opened.
 
-  Nothing here talks to a server. Your chosen date is saved only in your own
-  browser (using something called "localStorage").
+  Nothing here talks to a server. Your details are saved only in your own
+  browser (using something called "localStorage"). A share link carries its
+  details inside the link itself, after the "#" sign.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wedding countdown</title>
-<meta name="claude:search" content="A wedding countdown page showing the wedding date and a live count of days, hours, minutes and seconds remaining. Visitors can pick a new date and time, which is remembered in their browser. Soft ivory and beige design with hand-drawn eucalyptus and olive leaf sprigs, like a minimal botanical wedding invitation.">
+<meta name="claude:search" content="A wedding countdown page showing the couple's names, wedding date, venue and a live count of days, hours, minutes and seconds remaining, with gentle milestone messages at 100, 30 and 7 days. Visitors can personalise it, pick one of three colour themes, and share a link to it. Soft ivory and beige design with hand-drawn eucalyptus and olive leaf sprigs, like a minimal botanical wedding invitation.">
 
 <!-- Fonts from Google Fonts: an elegant serif for headings and numbers, a clean sans-serif for small text. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+
+<script>
+  /* THEME LOADER. This tiny script runs before the page is drawn, so a saved
+     colour theme is applied straight away, instead of the default colours
+     flashing on screen for a moment first. */
+  try {
+    var savedPalette = localStorage.getItem('wedding-countdown-theme');
+    if (savedPalette === 'blush' || savedPalette === 'mono') {
+      document.documentElement.dataset.palette = savedPalette;
+    }
+  } catch (e) {}
+</script>
 
 <style>
 /* ---------- COLOURS ----------
@@ -42,10 +58,40 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 
+/* ---------- THE OTHER TWO COLOUR THEMES ----------
+   Each theme only swaps the colour variables above. Everything else (layout,
+   fonts, leaf drawings) stays the same, and simply picks up the new colours.
+   "Sage & Ivory" is the default, so it needs no extra rule. */
+:root[data-palette=blush]{               /* Blush & Champagne */
+  --bg:light-dark(#f8efea,#261f21);
+  --card:light-dark(#fffaf7,#30272a);
+  --beige:light-dark(#eed9d0,#4a3b3e);
+  --ink:light-dark(#46363a,#f5e9e4);
+  --soft:light-dark(#7a6461,#d0bab3);
+  --leaf:light-dark(#9a5f5a,#dba7a0);    /* dusty rose leaves and buttons */
+  --leaf2:light-dark(#d9b2a8,#7d5a57);
+  --gold:light-dark(#b39158,#dcc08c);    /* champagne */
+}
+:root[data-palette=mono]{                /* Classic Monochrome */
+  --bg:light-dark(#f4f4f2,#141414);
+  --card:light-dark(#ffffff,#1e1e1e);
+  --beige:light-dark(#dededa,#3a3a3a);
+  --ink:light-dark(#1c1c1c,#f2f2f2);
+  --soft:light-dark(#5c5c5c,#b8b8b8);
+  --leaf:light-dark(#3a3a3a,#d6d6d6);    /* charcoal leaves and buttons */
+  --leaf2:light-dark(#a3a3a3,#666666);
+  --gold:light-dark(#8c8c8c,#a6a6a6);    /* silver accent */
+}
+
 /* ---------- BASIC PAGE SETUP ---------- */
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
+[hidden]{display:none !important}       /* make sure "hidden" always hides */
+/* "min-height" (at least the screen's height) rather than "height" (exactly
+   the screen's height): when the card is taller than the screen, the page
+   grows and scrolls, instead of the top of the card being cut off. */
+html{height:100%}
 body{
+  min-height:100%;
   margin:0;
   background:var(--bg);
   color:var(--ink);
@@ -56,6 +102,8 @@ body{
   place-items:center;          /* centre the card on the screen */
   padding:24px 16px;
 }
+/* Text that only screen readers announce (visually hidden) */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ---------- THE CARD (the "invitation") ---------- */
 main{
@@ -90,11 +138,19 @@ h1{
   margin:.25em 0 .1em;
   font:400 clamp(38px,7vw,56px)/1.05 "Cormorant Garamond",Georgia,serif;
   color:var(--ink);
+  overflow-wrap:anywhere;      /* very long names wrap instead of overflowing */
 }
+h1 .amp{font-style:italic;color:var(--gold)}   /* the "&" between the names */
 #dateText{
   margin:0;
   font:italic 400 clamp(20px,3.4vw,26px)/1.3 "Cormorant Garamond",Georgia,serif;
   color:var(--soft);
+}
+/* The venue: small, spaced-out capitals, like a printed invitation */
+.venue{
+  margin:10px 0 0;
+  font-size:13px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--soft);overflow-wrap:anywhere;
 }
 .divider{width:140px;margin:22px auto 26px;display:block}
 .divider path{stroke:var(--gold);fill:none;stroke-width:1}
@@ -122,7 +178,12 @@ h1{
   color:var(--ink);
 }
 .lab{display:block;margin-top:6px;font-size:14px;color:var(--soft)}
-@media(max-width:440px){#count{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:440px){
+  #count{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* On phones, start the text a little lower so the longer heading
+     ("Counting down to the wedding of") clears the top-left leaf. */
+  main{padding-top:96px}
+}
 
 /* Shown instead of the numbers once the date has arrived */
 #done{
@@ -131,6 +192,41 @@ h1{
   color:var(--leaf);
 }
 
+/* ---------- MILESTONE MESSAGE (100, 30, 7 days and the day itself) ---------- */
+.milestone{margin:24px auto 0;max-width:460px;display:grid;gap:4px}
+.ms-title{
+  display:flex;align-items:center;justify-content:center;gap:12px;
+  font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);font-weight:400;
+}
+/* two short champagne lines either side of the title */
+.ms-title::before,.ms-title::after{content:"";width:28px;height:1px;background:var(--gold);flex:none}
+.ms-line{font:italic 400 clamp(19px,3vw,22px)/1.35 "Cormorant Garamond",Georgia,serif;color:var(--ink)}
+
+/* ---------- PERSONAL MESSAGE ---------- */
+.message{
+  margin:26px auto 0;max-width:480px;padding:0 8px;
+  font:italic 400 clamp(20px,3.4vw,24px)/1.45 "Cormorant Garamond",Georgia,serif;
+  color:var(--soft);
+  white-space:pre-line;        /* keep line breaks the couple typed */
+  overflow-wrap:anywhere;
+}
+/* A large decorative opening quote mark. The text after "/" is what screen
+   readers say for it: nothing, because it is only decoration. */
+.message::before{
+  content:"\201C";             /* fallback for older browsers */
+  content:"\201C" / "";
+  display:block;font-size:52px;line-height:.55;margin-bottom:4px;color:var(--gold);
+}
+
+/* ---------- "SHARED WITH YOU" BANNER ---------- */
+.banner{
+  position:relative;margin:0 auto 28px;max-width:520px;padding:12px 16px;
+  border:1px solid var(--beige);border-radius:4px;background:var(--bg);
+  font-size:14px;color:var(--soft);
+  display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;
+}
+.banner p{margin:0}
+
 /* ---------- THE DATE CHANGER ---------- */
 form{
   margin:34px auto 0;
@@ -138,21 +234,69 @@ form{
   max-width:560px;
 }
 label{display:grid;gap:4px;text-align:left;font-size:14px;color:var(--soft)}
-input{
+input,textarea{
   font:16px Jost,system-ui,sans-serif;   /* 16px stops iPhones zooming in */
   color:var(--ink);background:var(--card);
   border:1px solid var(--beige);border-radius:4px;
   height:44px;padding:0 10px;
 }
+textarea{height:auto;min-height:88px;padding:10px;line-height:1.5;resize:vertical}
 button{
   font:400 15px Jost,system-ui,sans-serif;
   height:44px;padding:0 20px;border-radius:4px;cursor:pointer;
   border:1px solid var(--leaf);
 }
-#save{background:var(--leaf);color:var(--card)}
-#reset{background:transparent;color:var(--leaf)}
-input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#save,.btn-primary{background:var(--leaf);color:var(--card)}
+#reset,.btn-ghost{background:transparent;color:var(--leaf)}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #note{margin:14px 0 0;font-size:13px;color:var(--soft);min-height:1.5em}
+
+/* ---------- EDIT / SHARE BUTTONS AND THEIR PANELS ---------- */
+.actions{margin:18px auto 0;display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.panel{
+  margin:22px auto 0;max-width:560px;
+  padding:24px clamp(16px,4vw,28px);
+  border:1px solid var(--beige);border-radius:4px;background:var(--bg);
+  text-align:left;
+}
+.panel h2{margin:0;font:400 26px/1.2 "Cormorant Garamond",Georgia,serif;color:var(--ink);text-align:center}
+.hint{margin:4px 0 18px;font-size:14px;color:var(--soft);text-align:center}
+.panel form{margin:0;display:grid;gap:14px;max-width:none;animation:none}
+.panel input:not([type=checkbox]),.panel textarea{width:100%}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:440px){.row2{grid-template-columns:1fr}}
+.opt{font-size:12px}
+.counter{margin:-8px 0 0;font-size:12px;color:var(--soft);text-align:right}
+.btns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.status{margin:0;min-height:1.5em;font-size:13px;color:var(--soft);text-align:center}
+.checks{border:0;margin:0 0 18px;padding:0;display:grid;gap:8px}
+.check{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);cursor:pointer;min-height:36px}
+.check input{width:20px;height:20px;margin:0;padding:0;flex:none;accent-color:var(--leaf)}
+.check .pv{color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.check:has(input:disabled){opacity:.6;cursor:default}
+.share-link{margin-bottom:14px}
+#shareUrl{width:100%;font-size:14px}
+.privacy{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--beige);font-size:13px;line-height:1.6;color:var(--soft)}
+.privacy + .privacy{margin-top:8px;padding-top:0;border-top:0}
+.privacy strong{font-weight:500;color:var(--ink)}
+
+/* ---------- THEME PICKER ----------
+   Real radio buttons (so keyboards and screen readers understand them),
+   drawn as small two-colour circles. */
+/* The bottom margin leaves room for the corner leaf drawing, so it never
+   sits on top of the theme names (it grows with the screen, like the leaf). */
+.themes{margin:30px auto clamp(70px,16vw,110px);padding:0;border:0;display:flex;flex-wrap:wrap;justify-content:center;gap:0 20px}
+.themes legend{padding:0;margin:0 auto 4px;font-size:13px;color:var(--soft)}
+.swatch{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;color:var(--soft);cursor:pointer;position:relative}
+.swatch input{position:absolute;opacity:0;width:1px;height:1px;margin:0;padding:0}
+.dot{
+  width:22px;height:22px;border-radius:50%;flex:none;
+  background:linear-gradient(135deg,var(--a) 50%,var(--b) 50%);
+  border:1px solid var(--beige);
+}
+.swatch input:checked + .dot{box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--ink)}
+.swatch input:checked ~ .name{color:var(--ink)}
+.swatch input:focus-visible + .dot{outline:2px solid var(--gold);outline-offset:4px}
 
 /* ---------- ENTRANCE ANIMATION (when the page first loads) ----------
    Two gentle effects, defined once as "keyframes" (start and end states):
@@ -160,21 +304,23 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-o
      - rise   : goes from invisible and slightly lower (10px) to visible in place.
    Each part of the page then uses one of them, with a different "delay"
    so they appear one after another:
-     card (0s) -> heading (0.35s) -> countdown (0.9s) -> date controls (1.4s).
+     card (0s) -> heading (0.35s) -> countdown (0.9s) -> controls (1.4s).
    "both" means each part stays hidden until its turn, then stays visible after.
    This is styling only: the countdown and saving code are untouched. */
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 
-main{animation:fadeIn 1s ease-out both}                          /* 1. the card */
-.kicker,h1,#dateText,.divider{animation:rise 1s ease-out .35s both} /* 2. the heading */
-#count,#done{animation:rise 1s ease-out .9s both}                 /* 3. the countdown */
-form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date controls */
+main{animation:fadeIn 1s ease-out both}                                          /* 1. the card */
+.banner,.kicker,h1,#dateText,.venue,.divider{animation:rise 1s ease-out .35s both}  /* 2. the heading */
+#count,#done,.milestone,.message{animation:rise 1s ease-out .9s both}              /* 3. the countdown */
+form,#note,.actions,.themes{animation:rise 1s ease-out 1.4s both}                  /* 4. the controls */
+.panel form{animation:none}   /* forms inside panels appear instantly when opened */
 
 /* If someone has asked their device for less motion (an accessibility
    setting), skip the animation and show everything straight away. */
 @media (prefers-reduced-motion: reduce){
-  main,.kicker,h1,#dateText,.divider,#count,#done,form,#note{animation:none}
+  main,.banner,.kicker,h1,#dateText,.venue,.divider,#count,#done,.milestone,.message,
+  form,#note,.actions,.themes{animation:none}
 }
 </style>
 </head>
@@ -206,9 +352,16 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
     <circle class="berry" cx="58" cy="30" r="3"/>
   </svg>
 
-  <p class="kicker">Counting down to</p>
-  <h1>Our wedding day</h1>
+  <!-- Only shown when the page was opened from a share link (or a broken one). -->
+  <div id="banner" class="banner" hidden>
+    <p id="bannerText"></p>
+    <button type="button" id="ownBtn" class="btn-ghost">Make your own countdown</button>
+  </div>
+
+  <p class="kicker" id="kicker">Counting down to</p>
+  <h1 id="title">Our wedding day</h1>
   <p id="dateText">Friday, 1 January 2027 at 4:00 pm</p>
+  <p id="venueText" class="venue" hidden></p>
 
   <!-- A small decorative line with a dot in the middle -->
   <svg class="divider" viewBox="0 0 140 10" aria-hidden="true">
@@ -216,7 +369,8 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
   </svg>
 
   <!-- The four countdown boxes. JavaScript fills in the numbers every second.
-       aria-live lets screen readers know this area changes. -->
+       aria-live="off" stops screen readers announcing every single second,
+       which would be very noisy; they can still read the numbers at any time. -->
   <div id="count" aria-live="off">
     <div class="unit"><span class="num" id="d">0</span><span class="lab">Days</span></div>
     <div class="unit"><span class="num" id="h">00</span><span class="lab">Hours</span></div>
@@ -225,14 +379,84 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
   </div>
   <p id="done">The day is here. Congratulations!</p>
 
-  <!-- The date changer: a date box, a time box and two buttons. -->
-  <form id="form">
-    <label for="dateIn">Wedding date<input type="date" id="dateIn" required></label>
-    <label for="timeIn">Time<input type="time" id="timeIn" required></label>
-    <button type="submit" id="save">Save date</button>
-    <button type="button" id="reset">Use sample date</button>
-  </form>
-  <p id="note">Sample date shown. Pick your own above.</p>
+  <!-- The milestone message. aria-live="polite" means screen readers mention it
+       when it changes (which only happens a few times in the whole countdown). -->
+  <div id="milestone" class="milestone" aria-live="polite" hidden>
+    <span class="ms-title" id="msTitle"></span>
+    <span class="ms-line" id="msLine"></span>
+  </div>
+
+  <!-- The couple's personal message (optional) -->
+  <blockquote id="messageText" class="message" hidden></blockquote>
+
+  <!-- Everything inside "controls" is for the couple. It is hidden when a
+       guest opens a share link, because they are only there to look. -->
+  <div id="controls">
+    <!-- The date changer: a date box, a time box and two buttons. -->
+    <form id="form">
+      <label for="dateIn">Wedding date<input type="date" id="dateIn" required></label>
+      <label for="timeIn">Time<input type="time" id="timeIn" required></label>
+      <button type="submit" id="save">Save date</button>
+      <button type="button" id="reset">Use sample date</button>
+    </form>
+    <p id="note" aria-live="polite">Sample date shown. Pick your own above.</p>
+
+    <!-- Two buttons that each open a panel. aria-expanded tells screen
+         readers whether the panel is currently open. -->
+    <div class="actions">
+      <button type="button" id="editBtn" class="btn-ghost" aria-expanded="false" aria-controls="detailsPanel">Edit names &amp; details</button>
+      <button type="button" id="shareBtn" class="btn-ghost" aria-expanded="false" aria-controls="sharePanel">Share countdown</button>
+    </div>
+
+    <!-- PANEL 1: names, venue and message -->
+    <section id="detailsPanel" class="panel" aria-labelledby="detailsHeading" hidden>
+      <h2 id="detailsHeading">Your details</h2>
+      <p class="hint">All optional. Saved only in this browser.</p>
+      <form id="detailsForm">
+        <div class="row2">
+          <label for="name1In">First name<input id="name1In" maxlength="40" autocomplete="off" placeholder="e.g. Anna"></label>
+          <label for="name2In">Second name<input id="name2In" maxlength="40" autocomplete="off" placeholder="e.g. Ben"></label>
+        </div>
+        <label for="venueIn"><span>Venue <span class="opt">(optional)</span></span><input id="venueIn" maxlength="100" autocomplete="off" placeholder="e.g. The Old Orangery, Bath"></label>
+        <label for="messageIn"><span>A short message <span class="opt">(optional)</span></span><textarea id="messageIn" maxlength="200" rows="3" placeholder="e.g. We can’t wait to celebrate with you."></textarea></label>
+        <p class="counter" id="msgCount">0 / 200</p>
+        <div class="btns">
+          <button type="submit" class="btn-primary">Save details</button>
+          <button type="button" id="clearBtn" class="btn-ghost">Clear details</button>
+        </div>
+        <p class="status" id="detailsNote" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <!-- PANEL 2: sharing -->
+    <section id="sharePanel" class="panel" aria-labelledby="shareHeading" hidden>
+      <h2 id="shareHeading">Share your countdown</h2>
+      <p class="hint">The link always includes the wedding date and time. Tick anything else you would like to include.</p>
+      <fieldset class="checks">
+        <legend class="sr-only">Details to include in the link</legend>
+        <label class="check"><input type="checkbox" id="incNames"> Names <span class="pv" id="pvNames"></span></label>
+        <label class="check"><input type="checkbox" id="incVenue"> Venue <span class="pv" id="pvVenue"></span></label>
+        <label class="check"><input type="checkbox" id="incMessage"> Personal message <span class="pv" id="pvMessage"></span></label>
+      </fieldset>
+      <label for="shareUrl" class="share-link">Your link<input id="shareUrl" readonly></label>
+      <div class="btns">
+        <button type="button" id="copyBtn" class="btn-primary">Copy link</button>
+        <button type="button" id="nativeShareBtn" class="btn-ghost" hidden>Share via…</button>
+      </div>
+      <p class="status" id="copyNote" aria-live="polite"></p>
+      <p class="privacy"><strong>Please note:</strong> anyone who has this link can see everything it contains: the date and time, plus anything you ticked above. The details are written into the link itself, not stored on a server, so they cannot be taken back once the link is shared. Only share it with people you would happily tell.</p>
+      <p class="privacy" id="fileWarn" hidden>This page is open as a file on your own computer, so this link will only work on this computer. To share it with others, the page needs to be hosted online first.</p>
+    </section>
+  </div>
+
+  <!-- Theme picker: three radio buttons. --a and --b are the two colours
+       each little circle shows. -->
+  <fieldset class="themes">
+    <legend>Colour theme</legend>
+    <label class="swatch"><input type="radio" name="palette" value="sage"><span class="dot" style="--a:#7f8f6a;--b:#f7f1e6"></span><span class="name">Sage &amp; Ivory</span></label>
+    <label class="swatch"><input type="radio" name="palette" value="blush"><span class="dot" style="--a:#d9b2a8;--b:#e6d3ac"></span><span class="name">Blush &amp; Champagne</span></label>
+    <label class="swatch"><input type="radio" name="palette" value="mono"><span class="dot" style="--a:#2b2b2b;--b:#f4f4f2"></span><span class="name">Classic Monochrome</span></label>
+  </fieldset>
 </main>
 
 <script>
@@ -242,22 +466,127 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
   // The sample date, written as year-month-day and 24-hour time.
   const SAMPLE_DATE = '2027-01-01';
   const SAMPLE_TIME = '16:00';
-  // The name under which we save the chosen date in this browser.
+  // The name under which we save the date AND the personal details in this browser.
+  // (Same name as version 1, so a date saved with version 1 is still found.)
   const KEY = 'wedding-countdown-date';
+  // The colour theme is saved separately: it is a display choice, not a wedding detail.
+  const THEME_KEY = 'wedding-countdown-theme';
+  // The optional personal details, and the longest each one may be.
+  const DETAILS = ['name1', 'name2', 'venue', 'message'];
+  const LIMITS = { name1: 40, name2: 40, venue: 100, message: 200 };
+
+  // The milestone messages, from the closest to the furthest away.
+  // "max" = show this one when the wedding is this many days away, or fewer.
+  // "exact" = the title used on the milestone day itself.
+  const MILESTONES = [
+    { max: 0,   exact: 'Today is the day',       title: 'Today is the day',
+      line: 'Wishing you joy, and a quiet moment to take it all in.' },
+    { max: 7,   exact: 'One week to go',         title: 'The final week',
+      line: 'Everything you have planned is nearly here.' },
+    { max: 30,  exact: 'Thirty days to go',      title: 'The final month',
+      line: 'The last lovely details are falling into place.' },
+    { max: 100, exact: 'One hundred days to go', title: 'The final hundred days',
+      line: 'Something wonderful is on its way.' }
+  ];
 
   // ---------- GRAB THE PIECES OF THE PAGE WE NEED ----------
   const $ = id => document.getElementById(id);
   const dateText = $('dateText'), note = $('note');
   const dateIn = $('dateIn'), timeIn = $('timeIn');
   const count = $('count'), done = $('done');
+  const kicker = $('kicker'), title = $('title');
+  const venueText = $('venueText'), messageText = $('messageText');
+  const milestone = $('milestone'), msTitle = $('msTitle'), msLine = $('msLine');
+  const banner = $('banner'), bannerText = $('bannerText'), ownBtn = $('ownBtn');
+  const controls = $('controls');
+  const nameIns = { name1: $('name1In'), name2: $('name2In'), venue: $('venueIn'), message: $('messageIn') };
+  const checks = { names: $('incNames'), venue: $('incVenue'), message: $('incMessage') };
+  const shareUrl = $('shareUrl'), copyBtn = $('copyBtn'), copyNote = $('copyNote');
 
-  // ---------- LOAD THE SAVED DATE (if there is one) ----------
+  // ---------- CHECKING AND CLEANING DATA ----------
+  // Anything that comes from a link or from storage could be wrong or even
+  // deliberately odd, so we check it before using it.
+
+  // Is this a real calendar date written as "YYYY-MM-DD"? (e.g. rejects 2027-02-31)
+  function isValidDate(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const [y, mo, da] = s.split('-').map(Number);
+    const d = new Date(y, mo - 1, da);
+    return y >= 1000 && d.getFullYear() === y && d.getMonth() === mo - 1 && d.getDate() === da;
+  }
+  // Turn a time like "16:00" (or "16:00:00") into "16:00". Returns '' if it isn't a real time.
+  function cleanTime(s) {
+    const m = typeof s === 'string' && /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d(\.\d+)?)?$/.exec(s);
+    return m ? m[1] + ':' + m[2] : '';
+  }
+  // Tidy up text: remove invisible control characters and extra spaces, and
+  // cut it to a maximum length. Only the message may keep line breaks.
+  function cleanText(v, max, keepLines) {
+    if (typeof v !== 'string') return '';
+    v = v.replace(/\r\n?/g, '\n');
+    if (keepLines) {
+      v = v.replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '')
+           .replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n');
+    } else {
+      v = v.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ');
+    }
+    // Array.from counts emoji and accented letters as one character each.
+    return Array.from(v.trim()).slice(0, max).join('').trim();
+  }
+  function cleanDetails(src) {
+    const out = {};
+    for (const f of DETAILS) out[f] = cleanText(src[f], LIMITS[f], f === 'message');
+    return out;
+  }
+
+  // ---------- SAVING IN THIS BROWSER (localStorage) ----------
   // localStorage can be switched off in some browsers, so we "try" and
-  // quietly fall back to the sample date if it doesn't work.
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
-  let date = saved?.date || SAMPLE_DATE;
-  let time = saved?.time || SAMPLE_TIME;
+  // quietly carry on without it if it doesn't work.
+  function readStore() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (!raw || typeof raw !== 'object') raw = {};
+    const out = cleanDetails(raw);
+    const t = cleanTime(raw.time);
+    if (isValidDate(raw.date) && t) { out.date = raw.date; out.time = t; }
+    return out;
+  }
+  // Save only the fields that have something in them. Returns true if it worked.
+  function writeStore(obj) {
+    const keep = {};
+    for (const k in obj) if (obj[k]) keep[k] = obj[k];
+    try {
+      if (Object.keys(keep).length) localStorage.setItem(KEY, JSON.stringify(keep));
+      else localStorage.removeItem(KEY);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // ---------- READING A SHARE LINK ----------
+  // A share link looks like:  ...index.html#date=2027-01-01&time=16:00&name1=Anna
+  // Returns null if there is no share link, {error:true} if it is broken,
+  // or the cleaned-up details if it is fine.
+  function readShareLink() {
+    const hash = location.hash.slice(1);
+    if (!hash) return null;
+    let p;
+    try { p = new URLSearchParams(hash); } catch (e) { return { error: true }; }
+    // A "#" that has none of our names in it is just an ordinary page link: ignore it.
+    if (!['date', 'time', ...DETAILS].some(k => p.has(k))) return null;
+    const date = p.get('date'), time = cleanTime(p.get('time'));
+    if (!isValidDate(date) || !time) return { error: true };
+    const src = {};
+    for (const f of DETAILS) src[f] = p.get(f) || '';
+    return { date, time, ...cleanDetails(src) };
+  }
+
+  // ---------- WHAT IS ON SCREEN ----------
+  // "view" holds whatever is being shown right now: either your own saved
+  // details, or the ones from a share link. "stored" is what is saved here.
+  let stored = {};
+  let view = {};
+  let mode = 'own';           // 'own' or 'shared'
+  let target = null;          // the wedding moment, as a real date-and-time
 
   // Turn "2027-01-01" + "16:00" into a real moment in time, in the
   // viewer's own time zone. (We build it from parts on purpose: a plain
@@ -267,7 +596,15 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
     const [hh, mm] = t.split(':').map(Number);
     return new Date(y, mo - 1, da, hh, mm, 0);
   }
-  let target = toMoment(date, time);
+
+  // How many calendar days from today until the wedding day?
+  // (Midnight to midnight, so "tomorrow" is always 1, whatever the time now.
+  // Math.round irons out the odd 23- or 25-hour day when clocks change.)
+  function calendarDaysUntil(t, now) {
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const b = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    return Math.round((b - a) / 86400000);
+  }
 
   // Show the date in friendly words, e.g. "Friday, 1 January 2027 at 4:00 pm".
   function showDate() {
@@ -278,21 +615,78 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
       hour: 'numeric', minute: '2-digit', hour12: true
     });
     dateText.textContent = `${day} at ${clock}`;
-    dateIn.value = date;   // also put it in the date boxes
-    timeIn.value = time;
+    if (mode === 'own') {      // also put it in the date boxes
+      dateIn.value = view.date;
+      timeIn.value = view.time;
+    }
+  }
+
+  // Put the names, venue and message on the page.
+  // We only ever use textContent (never innerHTML), so whatever someone types,
+  // or puts in a link, is shown as plain text and can never run as code.
+  function showDetails() {
+    const names = [view.name1, view.name2].filter(Boolean);
+    title.textContent = '';
+    if (names.length) {
+      kicker.textContent = 'Counting down to the wedding of';
+      names.forEach((n, i) => {
+        if (i) {
+          const amp = document.createElement('span');
+          amp.className = 'amp';
+          amp.textContent = ' & ';
+          title.append(amp);
+        }
+        title.append(n);
+      });
+      document.title = names.join(' & ') + ' · Wedding countdown';
+    } else {
+      kicker.textContent = 'Counting down to';
+      title.textContent = 'Our wedding day';
+      document.title = 'Wedding countdown';
+    }
+    venueText.textContent = view.venue;
+    venueText.hidden = !view.venue;
+    messageText.textContent = view.message;
+    messageText.hidden = !view.message;
   }
 
   // Add a leading zero so 7 shows as "07".
   const two = n => String(n).padStart(2, '0');
 
+  // ---------- MILESTONES ----------
+  // Pick the single most relevant message: the closest milestone that has
+  // been reached. A wedding 20 days away has passed the 100 and 30 day marks,
+  // so it shows the 30-day ("final month") message. More than 100 days away: none.
+  function pickMilestone(daysLeft) {
+    if (daysLeft < 0) return null;
+    const m = MILESTONES.find(m => daysLeft <= m.max);
+    if (!m) return null;
+    return { title: daysLeft === m.max ? m.exact : m.title, line: m.line };
+  }
+  let lastMilestone = null;   // so we only touch the page when the message changes
+  function showMilestone(m) {
+    const key = m ? m.title : '';
+    if (key === lastMilestone) return;
+    lastMilestone = key;
+    milestone.hidden = !m;
+    msTitle.textContent = m ? m.title : '';
+    msLine.textContent = m ? m.line : '';
+  }
+
   // ---------- THE COUNTDOWN ----------
   // Work out how many milliseconds are left, then split that into
   // days, hours, minutes and seconds.
   function tick() {
-    const left = target - new Date();
+    const now = new Date();
+    const left = target - now;
     if (left <= 0) {               // the date has arrived (or passed)
       count.style.display = 'none';
       done.style.display = 'block';
+      // On the day itself: the original message. On later days: "happily married".
+      done.textContent = calendarDaysUntil(target, now) === 0
+        ? 'The day is here. Congratulations!'
+        : 'Happily married. With love and congratulations.';
+      showMilestone(null);
       return;
     }
     count.style.display = '';
@@ -302,41 +696,254 @@ form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date
     $('h').textContent = two(Math.floor(secs / 3600) % 24);
     $('m').textContent = two(Math.floor(secs / 60) % 60);
     $('s').textContent = two(secs % 60);
+    showMilestone(pickMilestone(calendarDaysUntil(target, now)));
   }
+
+  // ---------- LOADING: your own countdown, or a shared one? ----------
+  function load() {
+    stored = readStore();
+    const shared = readShareLink();
+    closePanels();
+    if (shared && !shared.error) {
+      // Someone opened a share link: show its details, and save nothing.
+      mode = 'shared';
+      view = shared;
+      const names = [view.name1, view.name2].filter(Boolean);
+      bannerText.textContent = names.length
+        ? `${names.join(' & ')} shared their wedding countdown with you.`
+        : 'You are viewing a wedding countdown that was shared with you.';
+      ownBtn.textContent = 'Make your own countdown';
+    } else {
+      mode = 'own';
+      view = {
+        date: stored.date || SAMPLE_DATE,
+        time: stored.time || SAMPLE_TIME,
+        name1: stored.name1, name2: stored.name2, venue: stored.venue, message: stored.message
+      };
+      if (shared && shared.error) {
+        bannerText.textContent = 'That shared link looks incomplete or damaged, so it can’t be shown. Here is the countdown saved in this browser instead.';
+        ownBtn.textContent = 'Dismiss';
+      }
+      note.textContent = stored.date
+        ? 'Showing the date you saved.'
+        : 'Sample date shown. Pick your own above.';
+    }
+    banner.hidden = !shared;
+    controls.hidden = mode === 'shared';
+    target = toMoment(view.date, view.time);
+    lastMilestone = null;
+    showDetails();
+    showDate();
+    tick();
+  }
+
+  // "Make your own countdown" / "Dismiss": remove the share details from the
+  // address bar, then show this browser's own countdown.
+  ownBtn.addEventListener('click', () => {
+    history.replaceState(null, '', location.href.split('#')[0]);
+    load();
+    title.setAttribute('tabindex', '-1');
+    title.focus();             // move keyboard focus somewhere sensible
+  });
+  // If the part after "#" changes (e.g. someone pastes a different share link
+  // into the same tab), load again.
+  window.addEventListener('hashchange', load);
 
   // ---------- SAVING A NEW DATE ----------
   $('form').addEventListener('submit', e => {
     e.preventDefault();            // stop the page from reloading
-    if (!dateIn.value || !timeIn.value) return;
-    date = dateIn.value;
-    time = timeIn.value;
-    target = toMoment(date, time);
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ date, time }));
-      note.textContent = 'Saved. This browser will remember your date.';
-    } catch (e) {
-      note.textContent = 'Date updated, but this browser could not save it for next time.';
+    const d = dateIn.value, t = cleanTime(timeIn.value);
+    if (!isValidDate(d) || !t) {
+      note.textContent = 'Please choose a complete date and time.';
+      return;
     }
+    view.date = stored.date = d;
+    view.time = stored.time = t;
+    target = toMoment(d, t);
+    note.textContent = writeStore(stored)
+      ? 'Saved. This browser will remember your date.'
+      : 'Date updated, but this browser could not save it for next time.';
     showDate();
     tick();
+    updateShareLink();
   });
 
   // ---------- GOING BACK TO THE SAMPLE DATE ----------
+  // Only the date goes back to the sample. Names and details are kept.
   $('reset').addEventListener('click', () => {
-    date = SAMPLE_DATE;
-    time = SAMPLE_TIME;
-    target = toMoment(date, time);
-    try { localStorage.removeItem(KEY); } catch (e) {}
-    note.textContent = 'Back to the sample date.';
+    view.date = SAMPLE_DATE;
+    view.time = SAMPLE_TIME;
+    target = toMoment(view.date, view.time);
+    delete stored.date;
+    delete stored.time;
+    writeStore(stored);
+    const hasDetails = DETAILS.some(f => stored[f]);
+    note.textContent = hasDetails
+      ? 'Back to the sample date. Your names and details are kept.'
+      : 'Back to the sample date.';
     showDate();
     tick();
+    updateShareLink();
+  });
+
+  // ---------- OPENING AND CLOSING THE TWO PANELS ----------
+  const panels = {
+    details: { panel: $('detailsPanel'), button: $('editBtn') },
+    share:   { panel: $('sharePanel'),   button: $('shareBtn') }
+  };
+  function closePanels() {
+    for (const k in panels) {
+      panels[k].panel.hidden = true;
+      panels[k].button.setAttribute('aria-expanded', 'false');
+    }
+  }
+  function togglePanel(name) {
+    const { panel, button } = panels[name];
+    const opening = panel.hidden;
+    closePanels();                 // only one panel open at a time
+    if (!opening) return;
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    if (name === 'details') prepareDetails();
+    else prepareShare();
+  }
+  panels.details.button.addEventListener('click', () => togglePanel('details'));
+  panels.share.button.addEventListener('click', () => togglePanel('share'));
+  // The Escape key closes an open panel and returns focus to its button.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    for (const k in panels) {
+      if (!panels[k].panel.hidden) { closePanels(); panels[k].button.focus(); }
+    }
+  });
+
+  // ---------- EDITING NAMES AND DETAILS ----------
+  function updateCounter() {
+    $('msgCount').textContent = `${Array.from(nameIns.message.value).length} / ${LIMITS.message}`;
+  }
+  function prepareDetails() {
+    for (const f of DETAILS) nameIns[f].value = view[f] || '';
+    $('detailsNote').textContent = '';
+    updateCounter();
+    nameIns.name1.focus();
+  }
+  nameIns.message.addEventListener('input', updateCounter);
+
+  $('detailsForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const src = {};
+    for (const f of DETAILS) src[f] = nameIns[f].value;
+    const clean = cleanDetails(src);
+    Object.assign(stored, clean);
+    Object.assign(view, clean);
+    for (const f of DETAILS) nameIns[f].value = clean[f];   // show the tidied-up version
+    updateCounter();
+    $('detailsNote').textContent = writeStore(stored)
+      ? 'Details saved in this browser.'
+      : 'Details updated, but this browser could not save them for next time.';
+    showDetails();
+  });
+
+  $('clearBtn').addEventListener('click', () => {
+    for (const f of DETAILS) { nameIns[f].value = ''; stored[f] = ''; view[f] = ''; }
+    updateCounter();
+    writeStore(stored);
+    $('detailsNote').textContent = 'Details cleared.';
+    showDetails();
+  });
+
+  // ---------- SHARING ----------
+  // The details go after a "#" in the link. Browsers never send that part to
+  // the web server, so the details stay between you and the person you share with.
+  function buildShareUrl() {
+    const p = new URLSearchParams();   // this also "escapes" spaces, & signs, emoji etc.
+    p.set('date', view.date);
+    p.set('time', view.time);
+    if (checks.names.checked) {
+      if (view.name1) p.set('name1', view.name1);
+      if (view.name2) p.set('name2', view.name2);
+    }
+    if (checks.venue.checked && view.venue) p.set('venue', view.venue);
+    if (checks.message.checked && view.message) p.set('message', view.message);
+    return location.href.split('#')[0] + '#' + p.toString();
+  }
+  function updateShareLink() {
+    shareUrl.value = buildShareUrl();
+    copyNote.textContent = '';         // an older "Copied" message would now be wrong
+    copyBtn.textContent = 'Copy link';
+  }
+  // Each time the panel opens, every box starts UNticked: nothing personal is
+  // shared unless you choose it. Boxes for empty details are greyed out.
+  function prepareShare() {
+    const names = [view.name1, view.name2].filter(Boolean).join(' & ');
+    const previews = { names, venue: view.venue, message: view.message };
+    for (const k in checks) {
+      checks[k].checked = false;
+      checks[k].disabled = !previews[k];
+      $('pv' + k[0].toUpperCase() + k.slice(1)).textContent = previews[k] ? `(${previews[k]})` : '(not set)';
+    }
+    $('fileWarn').hidden = location.protocol !== 'file:';
+    updateShareLink();
+    copyBtn.focus();
+  }
+  for (const k in checks) checks[k].addEventListener('change', updateShareLink);
+
+  // Copy the link. The modern way is navigator.clipboard; if the browser
+  // doesn't allow that, we try the older way; if that fails too, we select
+  // the link so the person can copy it themselves, and say so.
+  let copyTimer;
+  copyBtn.addEventListener('click', async () => {
+    const url = shareUrl.value;
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      }
+    } catch (e) {}
+    if (!ok) {
+      try { shareUrl.focus(); shareUrl.select(); ok = document.execCommand('copy'); } catch (e) {}
+    }
+    clearTimeout(copyTimer);
+    if (ok) {
+      copyNote.textContent = 'Link copied. You can now paste it into a message or email.';
+      copyBtn.textContent = 'Copied ✓';
+      copyTimer = setTimeout(() => { copyBtn.textContent = 'Copy link'; }, 2500);
+    } else {
+      shareUrl.focus();
+      shareUrl.select();
+      copyNote.textContent = 'Your browser didn’t allow automatic copying. The link is selected: press Ctrl+C (⌘+C on a Mac), or press and hold to copy.';
+    }
+  });
+
+  // On phones (and some computers) there is a built-in "share" menu. We only
+  // show this extra button where the browser offers it.
+  const nativeShareBtn = $('nativeShareBtn');
+  if (navigator.share) {
+    nativeShareBtn.hidden = false;
+    nativeShareBtn.addEventListener('click', async () => {
+      try { await navigator.share({ title: document.title, url: shareUrl.value }); }
+      catch (e) { /* the person closed the share menu: nothing to do */ }
+    });
+  }
+
+  // ---------- COLOUR THEME ----------
+  const root = document.documentElement;
+  const radios = document.querySelectorAll('input[name=palette]');
+  const currentPalette = root.dataset.palette || 'sage';
+  radios.forEach(r => {
+    r.checked = r.value === currentPalette;
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      if (r.value === 'sage') delete root.dataset.palette;
+      else root.dataset.palette = r.value;
+      try { localStorage.setItem(THEME_KEY, r.value); } catch (e) {}
+    });
   });
 
   // ---------- START ----------
-  if (saved) note.textContent = 'Showing the date you saved.';
-  showDate();
-  tick();                          // fill in the numbers straight away
-  setInterval(tick, 1000);         // then update them every second
+  load();                          // fill everything in straight away
+  setInterval(tick, 1000);         // then update the numbers every second
 }
 </script>
 </body>
