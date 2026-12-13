@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<!--
+  WEDDING COUNTDOWN — a single, self-contained web page.
+
+  How this file is organised (top to bottom):
+    1. <head>  : page settings, fonts, and all the styling (CSS).
+    2. <body>  : the content you see (HTML): title, date, countdown boxes, date picker.
+    3. <script>: the behaviour (JavaScript): works out the time left, updates it
+                 every second, and remembers the date you choose.
+
+  Nothing here talks to a server. Your chosen date is saved only in your own
+  browser (using something called "localStorage").
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wedding countdown</title>
+<meta name="claude:search" content="A wedding countdown page showing the wedding date and a live count of days, hours, minutes and seconds remaining. Visitors can pick a new date and time, which is remembered in their browser. Soft ivory and beige design with hand-drawn eucalyptus and olive leaf sprigs, like a minimal botanical wedding invitation.">
+
+<!-- Fonts from Google Fonts: an elegant serif for headings and numbers, a clean sans-serif for small text. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+
+<style>
+/* ---------- COLOURS ----------
+   We store each colour once as a "variable" (the names starting with --),
+   then reuse them everywhere. light-dark(day, night) picks the right one
+   automatically if the viewer uses dark mode. */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f7f1e6,#1f231c);      /* warm ivory page  / deep olive night   */
+  --card:light-dark(#fffbf3,#2a2f26);    /* lighter ivory card                    */
+  --beige:light-dark(#e9dcc6,#3a4034);   /* soft beige for boxes and borders      */
+  --ink:light-dark(#3b352c,#f1eadc);     /* main text: warm dark brown / ivory    */
+  --soft:light-dark(#6f6556,#c9bfae);    /* quieter text                          */
+  --leaf:light-dark(#7f8f6a,#9fb088);    /* sage green for the leaves             */
+  --leaf2:light-dark(#a8b394,#6f7d5f);   /* paler leaf, for depth                 */
+  --gold:light-dark(#b08d57,#d2b07a);    /* small gold accent                     */
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+
+/* ---------- BASIC PAGE SETUP ---------- */
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:16px/1.55 Jost,system-ui,sans-serif;
+  font-weight:300;
+  overflow-x:clip;
+  display:grid;
+  place-items:center;          /* centre the card on the screen */
+  padding:24px 16px;
+}
+
+/* ---------- THE CARD (the "invitation") ---------- */
+main{
+  position:relative;
+  width:min(100%,760px);
+  background:var(--card);
+  border:1px solid var(--beige);
+  border-radius:6px;
+  padding:clamp(40px,7vw,80px) clamp(20px,6vw,64px);
+  text-align:center;
+  box-shadow:0 30px 60px -40px rgb(60 45 20 / .35);
+  overflow:hidden;
+}
+/* A thin inner border, like a printed invitation */
+main::before{
+  content:"";position:absolute;inset:12px;
+  border:1px solid var(--beige);border-radius:3px;pointer-events:none;
+}
+
+/* The leaf drawings sit in the card's corners */
+.sprig{position:absolute;width:clamp(120px,24vw,210px);pointer-events:none}
+.sprig.tl{top:-6px;left:-10px}
+.sprig.br{bottom:-6px;right:-10px;transform:rotate(180deg)}
+.sprig .l1{fill:var(--leaf)}
+.sprig .l2{fill:var(--leaf2)}
+.sprig .st{stroke:var(--leaf);fill:none;stroke-width:1.4;stroke-linecap:round}
+.sprig .berry{fill:var(--gold)}
+
+/* ---------- TEXT ---------- */
+.kicker{margin:0;color:var(--soft);font-size:15px;letter-spacing:.04em}
+h1{
+  margin:.25em 0 .1em;
+  font:400 clamp(38px,7vw,56px)/1.05 "Cormorant Garamond",Georgia,serif;
+  color:var(--ink);
+}
+#dateText{
+  margin:0;
+  font:italic 400 clamp(20px,3.4vw,26px)/1.3 "Cormorant Garamond",Georgia,serif;
+  color:var(--soft);
+}
+.divider{width:140px;margin:22px auto 26px;display:block}
+.divider path{stroke:var(--gold);fill:none;stroke-width:1}
+.divider circle{fill:var(--gold)}
+
+/* ---------- COUNTDOWN BOXES ----------
+   A grid of 4 equal columns. On narrow phones it becomes 2 x 2. */
+#count{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:clamp(8px,2vw,16px);
+  margin:0 auto;
+  max-width:560px;
+}
+.unit{
+  background:var(--bg);
+  border:1px solid var(--beige);
+  border-radius:4px;
+  padding:16px 4px 12px;
+}
+.num{
+  display:block;
+  font:500 clamp(40px,8vw,60px)/1 "Cormorant Garamond",Georgia,serif;
+  font-variant-numeric:tabular-nums;   /* stops digits "jiggling" as they change */
+  color:var(--ink);
+}
+.lab{display:block;margin-top:6px;font-size:14px;color:var(--soft)}
+@media(max-width:440px){#count{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Shown instead of the numbers once the date has arrived */
+#done{
+  display:none;margin:8px 0 0;
+  font:italic 400 clamp(28px,5vw,40px)/1.2 "Cormorant Garamond",Georgia,serif;
+  color:var(--leaf);
+}
+
+/* ---------- THE DATE CHANGER ---------- */
+form{
+  margin:34px auto 0;
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:end;gap:12px;
+  max-width:560px;
+}
+label{display:grid;gap:4px;text-align:left;font-size:14px;color:var(--soft)}
+input{
+  font:16px Jost,system-ui,sans-serif;   /* 16px stops iPhones zooming in */
+  color:var(--ink);background:var(--card);
+  border:1px solid var(--beige);border-radius:4px;
+  height:44px;padding:0 10px;
+}
+button{
+  font:400 15px Jost,system-ui,sans-serif;
+  height:44px;padding:0 20px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--leaf);
+}
+#save{background:var(--leaf);color:var(--card)}
+#reset{background:transparent;color:var(--leaf)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#note{margin:14px 0 0;font-size:13px;color:var(--soft);min-height:1.5em}
+
+/* ---------- ENTRANCE ANIMATION (when the page first loads) ----------
+   Two gentle effects, defined once as "keyframes" (start and end states):
+     - fadeIn : goes from invisible to visible.
+     - rise   : goes from invisible and slightly lower (10px) to visible in place.
+   Each part of the page then uses one of them, with a different "delay"
+   so they appear one after another:
+     card (0s) -> heading (0.35s) -> countdown (0.9s) -> date controls (1.4s).
+   "both" means each part stays hidden until its turn, then stays visible after.
+   This is styling only: the countdown and saving code are untouched. */
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+main{animation:fadeIn 1s ease-out both}                          /* 1. the card */
+.kicker,h1,#dateText,.divider{animation:rise 1s ease-out .35s both} /* 2. the heading */
+#count,#done{animation:rise 1s ease-out .9s both}                 /* 3. the countdown */
+form,#note{animation:rise 1s ease-out 1.4s both}                  /* 4. the date controls */
+
+/* If someone has asked their device for less motion (an accessibility
+   setting), skip the animation and show everything straight away. */
+@media (prefers-reduced-motion: reduce){
+  main,.kicker,h1,#dateText,.divider,#count,#done,form,#note{animation:none}
+}
+</style>
+</head>
+
+<body>
+<main>
+  <!-- Leaf sprig drawing (top-left corner). Drawn with SVG: simple shapes described in code.
+       The same drawing is reused, rotated, in the bottom-right corner. -->
+  <svg class="sprig tl" viewBox="0 0 200 200" aria-hidden="true">
+    <path class="st" d="M10 10 C60 40 110 80 170 170"/>
+    <ellipse class="l2" cx="45" cy="18" rx="16" ry="7" transform="rotate(25 45 18)"/>
+    <ellipse class="l1" cx="30" cy="42" rx="16" ry="7" transform="rotate(70 30 42)"/>
+    <ellipse class="l1" cx="82" cy="45" rx="18" ry="8" transform="rotate(20 82 45)"/>
+    <ellipse class="l2" cx="64" cy="78" rx="18" ry="8" transform="rotate(75 64 78)"/>
+    <ellipse class="l2" cx="118" cy="82" rx="17" ry="7" transform="rotate(30 118 82)"/>
+    <ellipse class="l1" cx="100" cy="114" rx="17" ry="7" transform="rotate(80 100 114)"/>
+    <ellipse class="l1" cx="148" cy="124" rx="14" ry="6" transform="rotate(40 148 124)"/>
+    <circle class="berry" cx="58" cy="30" r="3"/>
+    <circle class="berry" cx="132" cy="104" r="2.5"/>
+  </svg>
+  <svg class="sprig br" viewBox="0 0 200 200" aria-hidden="true">
+    <path class="st" d="M10 10 C60 40 110 80 170 170"/>
+    <ellipse class="l2" cx="45" cy="18" rx="16" ry="7" transform="rotate(25 45 18)"/>
+    <ellipse class="l1" cx="30" cy="42" rx="16" ry="7" transform="rotate(70 30 42)"/>
+    <ellipse class="l1" cx="82" cy="45" rx="18" ry="8" transform="rotate(20 82 45)"/>
+    <ellipse class="l2" cx="64" cy="78" rx="18" ry="8" transform="rotate(75 64 78)"/>
+    <ellipse class="l2" cx="118" cy="82" rx="17" ry="7" transform="rotate(30 118 82)"/>
+    <ellipse class="l1" cx="100" cy="114" rx="17" ry="7" transform="rotate(80 100 114)"/>
+    <circle class="berry" cx="58" cy="30" r="3"/>
+  </svg>
+
+  <p class="kicker">Counting down to</p>
+  <h1>Our wedding day</h1>
+  <p id="dateText">Friday, 1 January 2027 at 4:00 pm</p>
+
+  <!-- A small decorative line with a dot in the middle -->
+  <svg class="divider" viewBox="0 0 140 10" aria-hidden="true">
+    <path d="M0 5 H60 M80 5 H140"/><circle cx="70" cy="5" r="3"/>
+  </svg>
+
+  <!-- The four countdown boxes. JavaScript fills in the numbers every second.
+       aria-live lets screen readers know this area changes. -->
+  <div id="count" aria-live="off">
+    <div class="unit"><span class="num" id="d">0</span><span class="lab">Days</span></div>
+    <div class="unit"><span class="num" id="h">00</span><span class="lab">Hours</span></div>
+    <div class="unit"><span class="num" id="m">00</span><span class="lab">Minutes</span></div>
+    <div class="unit"><span class="num" id="s">00</span><span class="lab">Seconds</span></div>
+  </div>
+  <p id="done">The day is here. Congratulations!</p>
+
+  <!-- The date changer: a date box, a time box and two buttons. -->
+  <form id="form">
+    <label for="dateIn">Wedding date<input type="date" id="dateIn" required></label>
+    <label for="timeIn">Time<input type="time" id="timeIn" required></label>
+    <button type="submit" id="save">Save date</button>
+    <button type="button" id="reset">Use sample date</button>
+  </form>
+  <p id="note">Sample date shown. Pick your own above.</p>
+</main>
+
+<script>
+/* Everything is wrapped in { } so our names don't clash with anything else. */
+{
+  // ---------- SETTINGS ----------
+  // The sample date, written as year-month-day and 24-hour time.
+  const SAMPLE_DATE = '2027-01-01';
+  const SAMPLE_TIME = '16:00';
+  // The name under which we save the chosen date in this browser.
+  const KEY = 'wedding-countdown-date';
+
+  // ---------- GRAB THE PIECES OF THE PAGE WE NEED ----------
+  const $ = id => document.getElementById(id);
+  const dateText = $('dateText'), note = $('note');
+  const dateIn = $('dateIn'), timeIn = $('timeIn');
+  const count = $('count'), done = $('done');
+
+  // ---------- LOAD THE SAVED DATE (if there is one) ----------
+  // localStorage can be switched off in some browsers, so we "try" and
+  // quietly fall back to the sample date if it doesn't work.
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  let date = saved?.date || SAMPLE_DATE;
+  let time = saved?.time || SAMPLE_TIME;
+
+  // Turn "2027-01-01" + "16:00" into a real moment in time, in the
+  // viewer's own time zone. (We build it from parts on purpose: a plain
+  // "2027-01-01" would be read as midnight in London, not locally.)
+  function toMoment(d, t) {
+    const [y, mo, da] = d.split('-').map(Number);
+    const [hh, mm] = t.split(':').map(Number);
+    return new Date(y, mo - 1, da, hh, mm, 0);
+  }
+  let target = toMoment(date, time);
+
+  // Show the date in friendly words, e.g. "Friday, 1 January 2027 at 4:00 pm".
+  function showDate() {
+    const day = target.toLocaleDateString('en-GB', {
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    });
+    const clock = target.toLocaleTimeString('en-GB', {
+      hour: 'numeric', minute: '2-digit', hour12: true
+    });
+    dateText.textContent = `${day} at ${clock}`;
+    dateIn.value = date;   // also put it in the date boxes
+    timeIn.value = time;
+  }
+
+  // Add a leading zero so 7 shows as "07".
+  const two = n => String(n).padStart(2, '0');
+
+  // ---------- THE COUNTDOWN ----------
+  // Work out how many milliseconds are left, then split that into
+  // days, hours, minutes and seconds.
+  function tick() {
+    const left = target - new Date();
+    if (left <= 0) {               // the date has arrived (or passed)
+      count.style.display = 'none';
+      done.style.display = 'block';
+      return;
+    }
+    count.style.display = '';
+    done.style.display = 'none';
+    const secs = Math.floor(left / 1000);
+    $('d').textContent = Math.floor(secs / 86400);        // 86,400 seconds in a day
+    $('h').textContent = two(Math.floor(secs / 3600) % 24);
+    $('m').textContent = two(Math.floor(secs / 60) % 60);
+    $('s').textContent = two(secs % 60);
+  }
+
+  // ---------- SAVING A NEW DATE ----------
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();            // stop the page from reloading
+    if (!dateIn.value || !timeIn.value) return;
+    date = dateIn.value;
+    time = timeIn.value;
+    target = toMoment(date, time);
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ date, time }));
+      note.textContent = 'Saved. This browser will remember your date.';
+    } catch (e) {
+      note.textContent = 'Date updated, but this browser could not save it for next time.';
+    }
+    showDate();
+    tick();
+  });
+
+  // ---------- GOING BACK TO THE SAMPLE DATE ----------
+  $('reset').addEventListener('click', () => {
+    date = SAMPLE_DATE;
+    time = SAMPLE_TIME;
+    target = toMoment(date, time);
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    note.textContent = 'Back to the sample date.';
+    showDate();
+    tick();
+  });
+
+  // ---------- START ----------
+  if (saved) note.textContent = 'Showing the date you saved.';
+  showDate();
+  tick();                          // fill in the numbers straight away
+  setInterval(tick, 1000);         // then update them every second
+}
+</script>
+</body>
+</html>
